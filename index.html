@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>番茄钟</title>
+<meta name="claude:search" content="一个桌面番茄钟应用：大号表盘倒计时，专注、短休息、长休息自动轮换，可填写当前任务并记录今天和最近七天的专注番茄数。番茄红与叶绿的整屏色块，安装后在菜单栏显示剩余时间并在结束时发送通知。也叫 Pomodoro 计时器、专注计时器、tomato timer。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["notifications", "menu-bar", "shortcuts"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool, warm and focused
+   IDEA a wind-up kitchen tomato timer: the dial is the face, the colour is the tomato
+   PICTURE a large ticked dial whose ring drains as time passes, digits in its centre
+   COLOUR full-window field: tomato red for focus, leaf green for short break, deep stem blue-green for long; white ink
+   TYPE Rubik 700 digits + Rubik / system CJK text
+   LAYOUT one column: drag bar with mode tabs, dial, controls, task; below, today and 7-day tally, settings */
+:root{color-scheme:light dark;--focus:light-dark(#d9442e,#4a1610);--short:light-dark(#2e8a57,#0f2a1c);--long:light-dark(#1f6a6e,#0c2427);--ink:#fff;--soft:rgba(255,255,255,.72);--line:rgba(255,255,255,.22);--panel:rgba(255,255,255,.1);--bg:var(--focus)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip;transition:background-color .6s ease}
+body[data-mode=short]{--bg:var(--short)}
+body[data-mode=long]{--bg:var(--long)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.bar{app-region:drag;-webkit-app-region:drag;display:flex;justify-content:center;padding:12px 16px 0 88px;min-height:44px}
+.bar>*{app-region:no-drag;-webkit-app-region:no-drag}
+.tabs{display:flex;gap:4px;background:rgba(0,0,0,.16);border-radius:999px;padding:4px}
+.tabs button{border:0;background:none;border-radius:999px;padding:6px 14px;min-height:36px;font-size:14px;color:var(--soft)}
+.tabs button[aria-pressed=true]{background:#fff;color:var(--bg);font-weight:500}
+main{max-width:560px;margin:0 auto;padding:8px max(16px,5vw) 32px}
+.dial{position:relative;width:min(84vw,48vh,340px);aspect-ratio:1;margin:12px auto 8px}
+.dial svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.track{fill:none;stroke:var(--line);stroke-width:14}
+.prog{fill:none;stroke:#fff;stroke-width:14;stroke-linecap:round;transition:stroke-dashoffset .9s linear}
+.tick{stroke:var(--soft);stroke-width:1.5}
+.tick.h{stroke:#fff;stroke-width:3}
+.face{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.time{font-weight:700;font-size:clamp(56px,17vw,84px);line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sub{color:var(--soft);font-size:15px;margin-top:6px}
+.dots{display:flex;justify-content:center;gap:8px;margin-top:10px}
+.dots i{width:10px;height:10px;border-radius:50%;border:2px solid #fff}
+.dots i.on{background:#fff}
+.ctl{display:flex;justify-content:center;align-items:center;gap:16px;margin:8px 0 18px}
+.go{min-width:148px;min-height:56px;border:0;border-radius:999px;background:#fff;color:var(--bg);font-size:20px;font-weight:700;box-shadow:0 5px 0 rgba(0,0,0,.18);transition:transform .08s}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.18)}
+.ic{width:48px;height:48px;border-radius:50%;border:2px solid var(--line);background:none;display:grid;place-items:center}
+.ic:hover{background:var(--panel)}
+.ic svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.task{display:flex;gap:8px;align-items:center;background:var(--panel);border-radius:14px;padding:6px 6px 6px 14px}
+.task input{flex:1;border:0;background:none;font-size:16px;padding:8px 0;outline:none}
+.task input::placeholder{color:var(--soft)}
+.task:focus-within{outline:3px solid #fff}
+h2{font-size:17px;font-weight:500;margin:28px 0 10px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat{background:var(--panel);border-radius:14px;padding:12px 14px}
+.stat b{display:block;font-size:28px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat span{color:var(--soft);font-size:13px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;height:120px;margin-top:12px;background:var(--panel);border-radius:14px;padding:12px}
+.wk{display:flex;flex-direction:column;align-items:center;justify-content:end;height:100%;gap:4px;font-size:13px;color:var(--soft)}
+.wk div{width:100%;max-width:26px;background:#fff;border-radius:6px 6px 2px 2px;min-height:3px;opacity:.55}
+.wk.today div{opacity:1}
+.wk em{font-style:normal;color:#fff;font-variant-numeric:tabular-nums}
+ol.log{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.log li{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:12px;padding:10px 2px;border-bottom:1px solid var(--line)}
+.log time,.log .m{color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+.log .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{color:var(--soft);padding:10px 2px}
+details{margin-top:24px;background:var(--panel);border-radius:14px;padding:4px 14px}
+summary{cursor:pointer;padding:10px 0;font-weight:500;min-height:44px;display:flex;align-items:center}
+.set{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;padding:4px 0 14px}
+.set label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px}
+.set input[type=number]{width:72px;font-size:16px;padding:6px 8px;border-radius:8px;border:1.5px solid var(--line);background:rgba(0,0,0,.14);text-align:right}
+.set input[type=checkbox]{width:20px;height:20px;accent-color:#fff}
+.set .row{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
+.pill{border:1.5px solid var(--line);background:none;border-radius:999px;padding:8px 14px;min-height:40px;font-size:14px}
+.pill:hover{background:var(--panel)}
+.app{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--soft);font-size:14px}
+.app[hidden]{display:none}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fff;color:#222;padding:10px 18px;border-radius:12px;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .3s}
+.toast.on{opacity:1}
+.keys{color:var(--soft);font-size:13px;text-align:center;margin-top:20px}
+kbd{font:inherit;border:1px solid var(--line);border-radius:5px;padding:0 5px}
+@media(max-width:600px){.set{grid-template-columns:minmax(0,1fr)}.stats b{font-size:24px}.bar{padding-left:16px}}
+@media(prefers-reduced-motion:reduce){body,.prog,.go,.toast{transition:none}}
+</style>
+</head>
+<body data-mode="focus">
+<header class="bar">
+  <div class="tabs" role="group" aria-label="模式">
+    <button id="m-focus" data-m="focus">专注</button>
+    <button id="m-short" data-m="short">短休息</button>
+    <button id="m-long" data-m="long">长休息</button>
+  </div>
+</header>
+<main>
+  <div class="dial">
+    <svg viewBox="0 0 300 300" aria-hidden="true"><g id="ticks"></g><circle class="track" cx="150" cy="150" r="120"/><circle class="prog" id="prog" cx="150" cy="150" r="120"/></svg>
+    <div class="face">
+      <div class="time" id="time" role="timer" aria-live="off">25:00</div>
+      <div class="sub" id="sub">准备开始</div>
+      <div class="dots" id="dots"></div>
+    </div>
+  </div>
+  <div class="ctl">
+    <button class="ic" id="reset" title="重置 (R)" aria-label="重置"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg></button>
+    <button class="go" id="go">开始</button>
+    <button class="ic" id="skip" title="跳过 (S)" aria-label="跳过"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7z"/><path d="M19 5v14"/></svg></button>
+  </div>
+  <label class="task"><input id="task" maxlength="80" placeholder="这个番茄要做什么？" autocomplete="off"></label>
+
+  <h2>今天</h2>
+  <div class="stats">
+    <div class="stat"><b id="s-count">0</b><span>个番茄</span></div>
+    <div class="stat"><b id="s-min">0 分</b><span>专注时长</span></div>
+    <div class="stat"><b id="s-streak">0 天</b><span>连续天数</span></div>
+  </div>
+  <div class="week" id="week" aria-label="最近七天的番茄数"></div>
+
+  <h2>记录</h2>
+  <ol class="log" id="log"></ol>
+
+  <details id="settings">
+    <summary>设置</summary>
+    <div class="set">
+      <label>专注（分钟）<input type="number" id="c-focus" min="1" max="120"></label>
+      <label>短休息（分钟）<input type="number" id="c-short" min="1" max="60"></label>
+      <label>长休息（分钟）<input type="number" id="c-long" min="1" max="90"></label>
+      <label>几个番茄后长休息<input type="number" id="c-every" min="2" max="12"></label>
+      <label>专注结束自动开始休息<input type="checkbox" id="c-autoBreak"></label>
+      <label>休息结束自动开始专注<input type="checkbox" id="c-autoFocus"></label>
+      <label>结束提示音<input type="checkbox" id="c-sound"></label>
+      <div class="row">
+        <button class="pill" data-p="25,5,15">经典 25 / 5 / 15</button>
+        <button class="pill" data-p="50,10,30">深度 50 / 10 / 30</button>
+        <button class="pill" data-p="15,3,10">轻量 15 / 3 / 10</button>
+        <button class="pill" id="clear">清空今天的记录</button>
+      </div>
+    </div>
+  </details>
+  <div class="app" id="app" hidden></div>
+  <p class="keys"><kbd>空格</kbd> 开始/暂停 · <kbd>R</kbd> 重置 · <kbd>S</kbd> 跳过<span id="gkey"></span></p>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NAMES = {focus:'专注', short:'短休息', long:'长休息'};
+const KEY = 'pomodoro.v1';
+const R = 120, C = 2 * Math.PI * R;
+const pad = n => String(n).padStart(2, '0');
+const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fmt = s => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let cfg = {focus:25, short:5, long:15, every:4, autoBreak:true, autoFocus:false, sound:true};
+let st = {mode:'focus', running:false, endAt:0, left:25 * 60, round:0, task:''};
+let log = [];
+
+const load = () => {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (d) { Object.assign(cfg, d.cfg); Object.assign(st, d.st); log = Array.isArray(d.log) ? d.log : []; }
+  } catch (e) {}
+};
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({cfg, st, log: log.slice(-1000)})); } catch (e) {} };
+const total = m => (cfg[m] || 1) * 60;
+
+/* dial ticks */
+$('ticks').innerHTML = Array.from({length: 60}, (_, i) => {
+  const a = i / 60 * 2 * Math.PI, h = i % 5 === 0, r1 = h ? 132 : 135, r2 = 142;
+  return `<line class="tick${h ? ' h' : ''}" x1="${150 + r1 * Math.cos(a)}" y1="${150 + r1 * Math.sin(a)}" x2="${150 + r2 * Math.cos(a)}" y2="${150 + r2 * Math.sin(a)}"/>`;
+}).join('');
+const prog = $('prog');
+prog.style.strokeDasharray = C;
+
+/* sound */
+let ac = null;
+const chime = () => {
+  if (!cfg.sound) return;
+  try {
+    ac = ac || new AudioContext();
+    [0, .22, .44].forEach((t, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), at = ac.currentTime + t;
+      o.type = 'sine'; o.frequency.value = [880, 1046.5, 1318.5][i];
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(.25, at + .02); g.gain.exponentialRampToValueAtTime(.001, at + .9);
+      o.connect(g).connect(ac.destination); o.start(at); o.stop(at + 1);
+    });
+  } catch (e) {}
+};
+
+const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3500); };
+
+/* desktop hooks, filled in when installed */
+const dk = {d: null, tray: false, notify: false};
+const notify = body => { if (dk.notify) dk.d.notification.show({body}).catch(() => toast(body)); else toast(body); };
+
+const remaining = () => st.running ? Math.max(0, Math.ceil((st.endAt - Date.now()) / 1000)) : st.left;
+
+const setMode = (m, keepRunning) => {
+  st.mode = m; st.left = total(m); st.running = false; st.endAt = 0;
+  if (keepRunning) start();
+  render(); save();
+};
+const start = () => {
+  if (st.running) return;
+  if (st.left <= 0) st.left = total(st.mode);
+  st.running = true; st.endAt = Date.now() + st.left * 1000;
+  try { ac = ac || new AudioContext(); ac.resume(); } catch (e) {}
+  render(); save();
+};
+const pause = () => { if (!st.running) return; st.left = remaining(); st.running = false; render(); save(); };
+const toggle = () => st.running ? pause() : start();
+const reset = () => { st.running = false; st.left = total(st.mode); render(); save(); };
+
+const complete = finished => {
+  const was = st.mode;
+  if (was === 'focus') {
+    const mins = Math.round((total('focus') - (finished ? 0 : remaining())) / 60);
+    if (finished || mins >= 1) log.push({at: Date.now(), mins, task: st.task.trim()});
+    st.round = finished ? st.round + 1 : st.round;
+  }
+  let next;
+  if (was === 'focus') next = finished && st.round > 0 && st.round % cfg.every === 0 ? 'long' : 'short';
+  else { next = 'focus'; if (was === 'long') st.round = 0; }
+  if (finished) {
+    chime();
+    notify(was === 'focus' ? `番茄完成${st.task.trim() ? '：' + st.task.trim() : ''}。休息一下（${cfg[next]} 分钟）。` : '休息结束，开始下一个番茄吧。');
+  }
+  const auto = finished && (next === 'focus' ? cfg.autoFocus : cfg.autoBreak);
+  setMode(next, auto);
+};
+const skip = () => complete(false);
+
+/* render */
+let lastSec = -1;
+const render = () => {
+  const s = remaining(), tot = total(st.mode);
+  document.body.dataset.mode = st.mode;
+  $('time').textContent = fmt(s);
+  prog.style.strokeDashoffset = C * (1 - s / tot);
+  $('go').textContent = st.running ? '暂停' : (s < tot ? '继续' : '开始');
+  $('sub').textContent = st.running ? (st.mode === 'focus' ? '专注中' : NAMES[st.mode] + '中') : (s < tot ? '已暂停' : NAMES[st.mode]);
+  for (const m in NAMES) $('m-' + m).setAttribute('aria-pressed', m === st.mode);
+  const inCycle = st.round % cfg.every || (st.round && st.mode === 'long' ? cfg.every : 0);
+  $('dots').innerHTML = Array.from({length: cfg.every}, (_, i) => `<i class="${i < inCycle ? 'on' : ''}"></i>`).join('');
+  document.title = st.running ? `${fmt(s)} · ${NAMES[st.mode]}` : '番茄钟';
+  renderStats();
+  renderDesktop(s);
+};
+
+const renderStats = () => {
+  const now = new Date(), today = dayKey(now);
+  const byDay = {};
+  for (const e of log) { const k = dayKey(new Date(e.at)); (byDay[k] = byDay[k] || []).push(e); }
+  const t = byDay[today] || [];
+  $('s-count').textContent = t.length;
+  const mins = t.reduce((a, e) => a + e.mins, 0);
+  $('s-min').textContent = mins >= 60 ? `${Math.floor(mins / 60)} 时 ${mins % 60} 分` : `${mins} 分`;
+  let streak = 0; const d = new Date(now);
+  if (!byDay[today]) d.setDate(d.getDate() - 1);
+  while (byDay[dayKey(d)]) { streak++; d.setDate(d.getDate() - 1); }
+  $('s-streak').textContent = `${streak} 天`;
+  const days = Array.from({length: 7}, (_, i) => { const x = new Date(now); x.setDate(x.getDate() - 6 + i); return x; });
+  const counts = days.map(x => (byDay[dayKey(x)] || []).length), max = Math.max(4, ...counts);
+  const wd = '日一二三四五六';
+  $('week').innerHTML = days.map((x, i) => `<div class="wk${i === 6 ? ' today' : ''}"><em>${counts[i] || ''}</em><div style="height:${counts[i] / max * 70}%"></div><span>${i === 6 ? '今' : wd[x.getDay()]}</span></div>`).join('');
+  $('log').innerHTML = t.length ? t.slice().reverse().map(e => { const x = new Date(e.at); return `<li><time>${pad(x.getHours())}:${pad(x.getMinutes())}</time><span class="t">${esc(e.task || '未命名番茄')}</span><span class="m">${e.mins} 分</span></li>`; }).join('') : '<li class="empty">今天还没有完成的番茄。</li>';
+};
+
+const tick = () => {
+  if (!st.running) return;
+  const s = remaining();
+  if (s <= 0) { complete(true); return; }
+  if (s !== lastSec) { lastSec = s; render(); }
+};
+setInterval(tick, 250);
+document.addEventListener('visibilitychange', tick);
+
+/* desktop: menu bar title, badge, menus */
+let lastTray = '';
+const trayIcon = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 36; const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.beginPath(); g.ellipse(18, 21, 14, 12.5, 0, 0, 2 * Math.PI); g.fill();
+  g.beginPath(); for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; g.moveTo(18, 9); g.lineTo(18 + 9 * Math.cos(a), 9 + 5 * Math.sin(a) + 2); } g.lineWidth = 3; g.lineCap = 'round'; g.strokeStyle = '#000'; g.stroke();
+  g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.ellipse(11, 17, 3, 4.5, -.5, 0, 2 * Math.PI); g.fill();
+  return c.toDataURL('image/png');
+})();
+const renderDesktop = s => {
+  if (!dk.d) return;
+  const title = st.running || s < total(st.mode) ? fmt(s) : '';
+  dk.d.app.dock.setBadge(st.running ? String(Math.ceil(s / 60)) : '').catch(() => {});
+  if (!dk.tray) return;
+  const key = title + st.running + st.mode;
+  if (key === lastTray) return; lastTray = key;
+  dk.d.tray.set({icon: trayIcon, title, toolTip: `${NAMES[st.mode]} · ${fmt(s)}`, menu: [
+    {label: st.running ? '暂停' : '开始', click: toggle},
+    {label: '跳过', click: skip},
+    {label: '重置', click: reset},
+    {type: 'separator'},
+    {label: '专注', type: 'radio', checked: st.mode === 'focus', click: () => setMode('focus')},
+    {label: '短休息', type: 'radio', checked: st.mode === 'short', click: () => setMode('short')},
+    {label: '长休息', type: 'radio', checked: st.mode === 'long', click: () => setMode('long')},
+    {type: 'separator'},
+    {label: '显示窗口', click: () => dk.d.window.show()}
+  ]}).catch(() => { dk.tray = false; });
+};
+
+const appIcon = () => {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, 256); bg.addColorStop(0, '#f05a40'); bg.addColorStop(1, '#c4361f');
+  g.fillStyle = bg; g.beginPath(); g.roundRect(16, 16, 224, 224, 52); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 16; g.beginPath(); g.arc(128, 138, 76, 0, 2 * Math.PI); g.stroke();
+  g.strokeStyle = '#fff'; g.lineCap = 'round'; g.beginPath(); g.arc(128, 138, 76, -Math.PI / 2, Math.PI * .9); g.stroke();
+  g.fillStyle = '#3fa56b'; g.beginPath();
+  for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / 5, b = a + Math.PI / 5; g.lineTo(128 + 34 * Math.cos(a), 52 + 16 * Math.sin(a)); g.lineTo(128 + 10 * Math.cos(b), 52 + 6 * Math.sin(b)); }
+  g.closePath(); g.fill(); g.fillRect(124, 30, 8, 20);
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(128, 138, 9, 0, 2 * Math.PI); g.fill();
+  return c.toDataURL('image/png');
+};
+
+const enable = async perms => {
+  const d = dk.d;
+  dk.notify = perms.notifications === 'granted';
+  if (perms['menu-bar'] === 'granted') { dk.tray = true; lastTray = ''; }
+  if (perms.shortcuts === 'granted') {
+    const ok = await d.globalShortcut.register('Alt+Shift+P', toggle).catch(() => false);
+    if (ok) $('gkey').innerHTML = ' · 全局 <kbd>⌥⇧P</kbd>';
+  }
+  render();
+};
+
+const app = $('app');
+const initDesktop = async () => {
+  const d = await window.claude?.use?.('desktop').catch(() => null);
+  if (d?.window) {
+    dk.d = d;
+    d.app.dock.setIcon(appIcon()).catch(() => {});
+    d.window.setOptions({titleBarStyle: 'hiddenInset', dragHeight: 44, width: 440, height: 760, minWidth: 360, minHeight: 520}).catch(() => {});
+    d.Menu.setApplicationMenu([{role: 'editMenu'}, {label: '计时', submenu: [
+      {label: '开始 / 暂停', accelerator: 'CmdOrCtrl+Enter', click: toggle},
+      {label: '跳过', accelerator: 'CmdOrCtrl+Shift+S', click: skip},
+      {label: '重置', accelerator: 'CmdOrCtrl+Shift+R', click: reset}
+    ]}]).catch(() => {});
+    const want = ['notifications', 'menu-bar', 'shortcuts'];
+    const perms = await d.permissions.state().catch(() => ({}));
+    await enable(perms);
+    if (want.some(k => perms[k] === 'prompt' || perms[k] === 'denied')) {
+      app.hidden = false;
+      app.innerHTML = '<span>菜单栏倒计时、结束通知和全局快捷键尚未开启。</span><button class="pill" id="perm">开启</button>';
+      $('perm').onclick = async () => {
+        const anyDenied = want.some(k => perms[k] === 'denied');
+        try {
+          if (anyDenied) await d.permissions.manage();
+          const p = anyDenied ? await d.permissions.state() : await d.permissions.request(want);
+          await enable(p);
+          if (want.every(k => p[k] === 'granted')) app.hidden = true;
+        } catch (e) { toast('无法请求权限：' + e.message); }
+      };
+    }
+    return;
+  }
+  const s = await d?.install?.state().catch(() => 'unavailable');
+  if (s === 'available' || (s === 'installed' && d.install.open)) {
+    app.hidden = false;
+    app.innerHTML = `<span>${s === 'installed' ? '已安装为桌面应用。' : '安装为桌面应用后，可在菜单栏看到倒计时并收到通知。'}</span><button class="pill" id="inst">${s === 'installed' ? '打开应用' : '安装为应用'}</button>`;
+    $('inst').onclick = () => d.install[s === 'installed' ? 'open' : 'request']().then(r => { if (r === 'installed') toast('正在安装，完成后可从“应用程序”打开。'); }, e => toast(e.message));
+  }
+};
+
+/* settings */
+const fields = ['focus', 'short', 'long', 'every'];
+const syncCfgUI = () => {
+  for (const f of fields) $('c-' + f).value = cfg[f];
+  for (const f of ['autoBreak', 'autoFocus', 'sound']) $('c-' + f).checked = cfg[f];
+};
+const cfgChanged = () => { if (!st.running) st.left = total(st.mode); render(); save(); };
+for (const f of fields) $('c-' + f).addEventListener('change', e => {
+  const el = e.target, v = Math.round(+el.value);
+  cfg[f] = Math.min(+el.max, Math.max(+el.min, v || cfg[f])); el.value = cfg[f]; cfgChanged();
+});
+for (const f of ['autoBreak', 'autoFocus', 'sound']) $('c-' + f).addEventListener('change', e => { cfg[f] = e.target.checked; save(); });
+document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
+  const [a, b2, c] = b.dataset.p.split(',').map(Number); Object.assign(cfg, {focus: a, short: b2, long: c}); syncCfgUI(); cfgChanged(); toast(`已切换为 ${a} / ${b2} / ${c}`);
+});
+let undo = null;
+$('clear').onclick = () => {
+  const today = dayKey(new Date()); undo = log.slice();
+  log = log.filter(e => dayKey(new Date(e.at)) !== today); render(); save();
+  const t = $('toast'); t.innerHTML = '已清空今天的记录 <button class="pill" id="undo" style="color:#222;pointer-events:auto;margin-left:8px">撤销</button>';
+  t.classList.add('on'); t.style.pointerEvents = 'auto';
+  $('undo').onclick = () => { if (undo) { log = undo; undo = null; render(); save(); } t.classList.remove('on'); t.style.pointerEvents = ''; };
+  clearTimeout(toast.h); toast.h = setTimeout(() => { t.classList.remove('on'); t.style.pointerEvents = ''; }, 6000);
+};
+
+/* controls */
+$('go').onclick = toggle;
+$('reset').onclick = reset;
+$('skip').onclick = skip;
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { if (b.dataset.m !== st.mode) setMode(b.dataset.m); });
+$('task').addEventListener('input', e => { st.task = e.target.value; save(); });
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input,button,summary') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'Space') { e.preventDefault(); toggle(); }
+  else if (e.key === 'r' || e.key === 'R') reset();
+  else if (e.key === 's' || e.key === 'S') skip();
+});
+
+/* boot */
+const boot = data => {
+  load();
+  if (data && data.st) { Object.assign(cfg, data.cfg); Object.assign(st, data.st); log = data.log || log; }
+  if (st.running && remaining() <= 0) complete(true);
+  $('task').value = st.task || '';
+  syncCfgUI(); render();
+  window.claude?.hot?.snapshot?.(() => ({cfg, st, log}));
+  initDesktop();
+};
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
